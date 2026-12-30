@@ -1,0 +1,16 @@
+[package]
+name = "combine"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "combine"
+path = "main.rs"
+
+[dependencies]
+streams = { path = "../deps/streams" }
+
+[profile.release]
+lto = true
+opt-level = "s"
+panic = "abort"

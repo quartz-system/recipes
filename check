@@ -1,0 +1,85 @@
+#!/bin/sh
+# Run after other Quartz VM checks. They share the proof workspace.
+set -eu
+cd "$(dirname "$0")/../quartz"
+cargo build --locked --offline
+case "${1:-}" in
+    "") volume=init; set -- document join combine qcat make cmake ;;
+    --darkplaces) volume=init-large; set -- darkplaces ;;
+    --upstream)
+        volume=init-large
+        set -- ini-test csv-test
+        if [ -z "${QUARTZ_MESON:-}" ] && [ -d target/meson-host/mesonbuild ]; then
+            export QUARTZ_MESON="$PWD/target/meson-host"
+        fi ;;
+    *) echo "usage: check [--upstream|--darkplaces]" >&2; exit 2 ;;
+esac
+if [ -z "${QUARTZ_CMAKE:-}" ] && [ -x target/cmake-host/cmake/data/bin/cmake ]; then
+    export QUARTZ_CMAKE="$PWD/target/cmake-host/cmake/data/bin/cmake"
+fi
+work=$(mktemp -d "$PWD/target/recipes.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+proof=target/debug/proof
+printf first >"$work/left"
+printf second >"$work/right"
+"$proof" fs "$volume" "$work/disk" >"$work/log"
+for app do
+    recipe=../recipes/$app
+    gem=$work/$app.gem
+    "$proof" recipe check "$recipe"
+    inputs=tests/gems
+    plan=compositions/$app.plan
+    set --
+    if [ "$app" = make ] || [ "$app" = cmake ]; then
+        inputs=$work/$app-inputs
+        mkdir "$inputs"
+        target/proof/runner gem pack ../recipes/fixtures/greet "$inputs/project.chert"
+        plan=../recipes/fixtures/greet.plan
+    elif [ "$app" = ini-test ] || [ "$app" = csv-test ] || [ "$app" = darkplaces ]; then
+        inputs=target/recipe-cache
+        set -- --ports ../ports
+        "$proof" recipe fetch "$recipe" "$inputs" "$@"
+        plan=../recipes/fixtures/greet.plan
+    elif [ "$app" = qcat ]; then
+        inputs=$work/qcat-inputs
+        mkdir "$inputs"
+        "$recipe/archive" >"$inputs/upstream.tar"
+        set -- --ports ../ports
+        plan=compositions/join.plan
+    elif [ "$app" = combine ]; then
+        inputs=$work/inputs
+        mkdir -p "$inputs/deps"
+        for part in project deps/streams; do
+            target/proof/runner gem pack "$recipe/$part" "$inputs/$part.chert"
+        done
+        plan=compositions/join.plan
+    fi
+    "$proof" recipe build "$recipe" "$inputs" "$gem" "$@"
+    target/proof/runner gem unpack "$gem" "$work/$app"
+    source=$work/$app/source
+    "$proof" recipe verify "$source" "$source" "$gem"
+    if [ "$app" = darkplaces ]; then
+        ../recipes/xonotic/check-headless.sh "$work"
+        continue
+    fi
+    "$proof" fs write "$work/disk" "$app.gem" "$gem" >>"$work/log"
+    case "$app" in
+        make|cmake|ini-test|csv-test) set -- ;;
+        document) set -- "$work/left" ;;
+        *) set -- "$work/left" "$work/right" ;;
+    esac
+    target/proof/runner gem run "$plan" "$gem" "$@" >"$work/linux"
+    "$proof" fs run "$work/disk" "$app.gem" "$plan" "$@" >"$work/native"
+    tail -c "$(wc -c <"$work/linux")" "$work/native" >"$work/result"
+    cmp "$work/linux" "$work/result"
+    case "$app" in
+        make|cmake) test "$(cat "$work/result")" = "hello from Quartz" ;;
+        ini-test) tar -xOzf "$source/upstream.tar" inih-r58/tests/baseline_string.txt >"$work/expected"
+                  cmp "$work/result" "$work/expected" ;;
+        csv-test) test "$(cat "$work/result")" = "All tests passed" ;;
+        document) grep -q first "$work/result" ;;
+        *) test "$(cat "$work/result")" = firstsecond ;;
+    esac
+    echo "PASS $app on Linux and native Quartz"
+done
+if [ -d "$work/make" ]; then cmp "$work/make/main" "$work/cmake/main"; fi

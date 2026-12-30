@@ -1,0 +1,5 @@
+(recipe "combine"
+  (version "0.1")
+  (source "project.chert")
+  (dependency "streams")
+  (build cargo))

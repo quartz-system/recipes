@@ -1,0 +1,5 @@
+#!/bin/sh
+# Recreate the local upstream fixture without depending on file timestamps.
+set -eu
+cd "$(dirname "$0")/../fixtures"
+tar --sort=name --format=ustar --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=644 -cf - qcat/Cargo.lock qcat/Cargo.toml qcat/main.rs qcat/README.md

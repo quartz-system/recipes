@@ -1,0 +1,4 @@
+(recipe "document"
+  (version "0.1")
+  (source "document.rs")
+  (build rust))

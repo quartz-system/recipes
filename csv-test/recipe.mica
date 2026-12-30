@@ -1,0 +1,6 @@
+(recipe "csv-test"
+  (version "3.0.3")
+  (archive "https://deb.debian.org/debian/pool/main/libc/libcsv/libcsv_3.0.3+dfsg.orig.tar.gz"
+           "06fddfaca720a4be7603bad63eb1833bca5b6c5a69b42b1c518a02cda2a73aef")
+  (port "csv-test")
+  (build autotools))

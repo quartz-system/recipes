@@ -1,0 +1,6 @@
+(recipe "ini-test"
+  (version "58")
+  (archive "https://codeload.github.com/benhoyt/inih/tar.gz/refs/tags/r58"
+           "e79216260d5dffe809bda840be48ab0eec7737b2bb9f02d2275c1b46344ea7b7")
+  (port "ini-test")
+  (build meson))

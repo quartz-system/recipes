@@ -1,0 +1,5 @@
+(recipe "qcat"
+  (version "0.1")
+  (archive)
+  (port "qcat")
+  (build cargo))

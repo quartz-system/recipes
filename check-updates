@@ -1,0 +1,8 @@
+#!/bin/sh
+# For cron or CI. Stay quiet unless a release needs review or a check fails.
+set -eu
+cd "$(dirname "$0")"
+status=0
+report=$("${QUARTZ_PROOF:-../quartz/target/debug/proof}" recipe updates "$@" .) || status=$?
+printf '%s\n' "$report" | awk -F '\t' '$4 == "update"'
+exit "$status"

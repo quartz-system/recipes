@@ -1,0 +1,4 @@
+(recipe "greet"
+  (version "0.1")
+  (source "project.chert")
+  (build cmake))
