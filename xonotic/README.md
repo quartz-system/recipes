@@ -1,6 +1,6 @@
 # Xonotic
 
-Planned flagship game for quartz. [Xonotic uses DarkPlaces](https://xonotic.org/faq/). The desktop renderer requires OpenGL 3.2. Quartz currently exposes fixed-function rendering and a programmable subset.
+[Xonotic](https://xonotic.org/faq/) runs on the DarkPlaces engine. The experimental Linux port uses the host OpenGL driver. Native Quartz still uses a limited graphics provider.
 
 ## Try the Linux host provider
 
@@ -8,20 +8,25 @@ From the directory containing the quartz and recipes checkouts, with the
 preview runner built and the local release data packaged, run
 
 ```sh
-recipes/xonotic/run-linux.sh
+recipes/xonotic/run-linux.sh --match
 ```
 
-The launcher uses `quartz/target/Xonotic.gem` and creates a private Chert
+This starts Stormkeep with two bots and a disposable profile. Allow time for the map to load. Use WASD to move, the mouse to aim and left click to fire. Exit with the game menu. Omit `--match` for the normal menu and persistent saves. The window starts at the primary monitor's resolution. The Linux OpenGL provider follows the actual window size, including changes made by the window manager. Resize the window to change the rendering resolution or press Alt+Enter to toggle fullscreen. To request a smaller starting window, set `QUARTZ_SIZE=1280x720`. The supported range is 320×200 through 8192×8192, subject to GPU limits.
+
+The regular launcher uses `quartz/target/Xonotic.gem` and creates a private Chert
 volume at `quartz/target/xonotic-profile.img`. Optional arguments select
-the gem and profile paths in that order. Keep the profile on the same
-filesystem as the build directory for initial creation. The runner holds
+the gem and profile paths in that order. The runner holds
 an exclusive volume lock. The port relies on that lock for its dedicated
 `saves/` directory. A launch without a profile uses read-only mode.
 
+The Linux provider presents directly to the X11 window through EGL when
+available. Set `QUARTZ_GL_COPY=1` to diagnose driver problems using the
+older image-copy path. Both use the same display dimensions.
+
 The experimental Linux provider needs a hardware EGL driver with a 4.5
 core context for bounded readback. The engine selects its GL32 path.
-The launcher grants display, input and sound, without network access.
-Some menu images are missing. A working match has yet to be verified.
+The default launcher grants display, input and sound. Network access requires `--online` or `--connect`.
+The game requests a 1536 MiB heap ceiling, committed on demand, and a 120-second loading deadline per frame. These overrides apply only to this launch. Linux testing reached live combat on Stormkeep. The host startup test requests a looping track, checks engine playback state and reads the saved player name after a clean quit. It does not measure speaker output.
 
 ```sh
 QUARTZ_SHADER_TEST=provider recipes/xonotic/check-shader.sh
@@ -30,10 +35,115 @@ QUARTZ_HOST_GL=1 recipes/xonotic/check-startup.sh quartz/target/Xonotic.gem
 
 The first command resolves every required name from the pinned source,
 links 13 real shader pairs and checks textured and indexed draws. The
-second runs the packaged game for up to 40 seconds and checks the menu
-program and pixel variation at frame 60. Neither test establishes full
+second allows 105 seconds for a menu session and checks the menu
+program, pixel variation at frame 60, music state and persistence after quit.
+Neither test establishes full
 OpenGL conformance. Leave both variables unset for the original fallback
 tests. The rendering details below describe that fallback.
+
+## Browse public servers on Linux
+
+From the workspace root, run
+
+```sh
+recipes/xonotic/run-linux.sh --online
+```
+
+Open Multiplayer, select a server running a bundled map and join. The launcher
+uses Python 3 to resolve the upstream master names and request IPv4 and IPv6 directories.
+It grants access to the responding masters and listed public endpoints on
+ports 1024 and above. This shares your public IP with queried servers. DarkPlaces
+refreshes its own list and pings through the grant. Restart to include newly
+listed addresses. The directory is unauthenticated and changes between launches.
+
+Online and direct sessions share `quartz/target/xonotic-multiplayer.img`.
+Quit normally to save your player name, preferences and key bindings.
+The launcher reserves `data/autoexec/quartz.cfg` for session commands and
+`data/quartz-maps.txt` for map requests.
+Your own `data/autoexec.cfg` runs afterward. A profile can only be open once.
+Use guest servers. This build lacks the d0_blind_id library for signed identities. Stats uploads and identity registration are outside the UDP grant.
+
+### Download missing maps automatically
+
+Pass a local text catalog of trusted maps. Each line contains a SHA-256 digest
+and the exact HTTP or HTTPS URL announced by the server. Get the digest from
+a trusted publisher. A server can trigger a download only for a listed URL.
+
+```sh
+printf '%s %s\n' "$sha256" "$url" > maps.txt
+recipes/xonotic/run-linux.sh --online --maps maps.txt
+recipes/xonotic/run-linux.sh --connect '[::1]:26000' --maps maps.txt
+```
+
+When a server requests a missing pack the game looks up its exact URL and
+asks for the corresponding digest. The launcher checks its own catalog,
+downloads the pack and checks its digest and ZIP contents. The client mounts
+it on the same connection and attempts to save a copy in the profile.
+The game can pause during a transfer. The helper has a 30 second deadline
+and a 64 MiB limit per pack. Up to four distinct requests are cached per
+launch, including failures. Redirects are disabled. Without a catalog,
+automatic HTTP downloads stay off.
+
+The catalog accepts up to 512 distinct filenames. Use public URLs without
+credentials. The client can read the URL list. Files remain in the profile
+between sessions. To test with a synthetic pack, set `QUARTZ_TEST_MAP=1`
+when running `check-multiplayer.sh` below. This exercises a stock server's
+pack request and plays Stormkeep on an isolated loopback network.
+
+### Add a map before connecting
+
+Supply the map URL and a SHA-256 digest obtained from a trusted publisher.
+
+```sh
+recipes/xonotic/run-linux.sh --online --map "$url" "$sha256"
+recipes/xonotic/run-linux.sh --connect '[::1]:26000' --map "$url" "$sha256"
+```
+
+The `--map` option fetches one PK3 immediately. Both modes cap each PK3 at 64 MiB.
+It checks the digest and ZIP contents before writing `data/<filename>.pk3`
+in the profile. Reusing a filename replaces that map. Subsequent launches
+can omit `--map`. Only install trusted maps.
+
+## Join a server on Linux
+
+Pass the numeric IPv4 or bracketed IPv6 address and port of a trusted Xonotic server. For a
+server listening on the same machine on port 26000, run
+
+```sh
+recipes/xonotic/run-linux.sh --connect 127.0.0.1:26000
+recipes/xonotic/run-linux.sh --connect '[::1]:26000'
+```
+
+This grants UDP to that address and port
+for this session. Quit and relaunch to change servers. This mode skips discovery.
+The Linux broker supports datagrams
+up to 4096 bytes. The browser uses six bytes per IPv4 packet and 22 per IPv6 packet for addressing.
+
+Run `recipes/xonotic/check-multiplayer.sh /path/to/Xonotic` to start a stock
+dedicated server and the gem in an isolated network namespace. Supply the
+release directory containing `xonotic-linux64-dedicated` and `data/`.
+Set `QUARTZ_TEST_PEER='[::1]:26392'` to test IPv6. The test needs user namespaces, iproute2 and a graphical session.
+Run `python3 recipes/xonotic/check-network.py` to check mixed master responses, map integrity and rejected redirects with a local HTTP fixture.
+
+## Measuring a match
+
+From the workspace root, run the game with timing enabled, then quit normally.
+
+```sh
+QUARTZ_FRAME_STATS=1 recipes/xonotic/run-linux.sh --match >match.log 2>&1
+python3 recipes/xonotic/frames.py <match.log
+```
+
+For an automatic run use `recipes/xonotic/run-linux.sh --benchmark >match.log 2>&1`.
+It uses a fresh disposable profile, sets both frame caps to 120 and schedules
+a quit 75 seconds after the map command. Loading consumes some of the timer.
+The report skips the first 60 presents. For a combat sample, join the game
+and filter the log with `sed -n '/is now playing/,$p' match.log | python3 recipes/xonotic/frames.py`.
+Keep resolution, map, focus and game state the same when comparing runs.
+QFRAME measures time between GPU helper presents and counts command packets.
+QINPUT measures the first event delivered by the broker until the next
+presentation. It excludes device latency, events waiting in the desktop
+queue and monitor scanout. Timings include any overhead from logging.
 
 ## Release checks
 
@@ -45,7 +155,7 @@ tests. The rendering details below describe that fallback.
 
 ## Local client build
 
-The [client recipe](recipe.mica) builds the engine and its source record. The local assembly step adds the seven original Xonotic 0.8.6 PK3 files, licensing documents and a checksum list. The checksums identify the local inputs used for testing. They do not authenticate an upstream release. Keep this experimental build local.
+The [client recipe](recipe.mica) builds the engine and its source record. The recipe selects the optional JPEG decoder with `(codec jpeg)`. Local assembly needs Python 3 and FFmpeg with Vorbis decoding. It creates a separate PK3 containing PCM copies of effects and 22.05 kHz music and preserves the original packs. This takes extra space and can take several minutes. The local assembly step adds the seven original Xonotic 0.8.6 PK3 files, licensing documents and a checksum list. The checksums identify the local inputs used for testing. They do not authenticate an upstream release. Keep this experimental build local.
 
 From the Quartz OS checkout, with the SDK, recipe cache and preview runner prepared, choose unused output paths.
 
@@ -55,7 +165,7 @@ target/debug/proof recipe build ../recipes/xonotic target/recipe-cache target/cl
 ../recipes/xonotic/check-startup.sh target/Xonotic.gem
 ```
 
-The startup regression requires KVM and a graphical session with VirGL. It checks that Linux and native Quartz execute the same configuration scripts from the read-only mounted data. It currently expects the engine to stop at the OpenGL version check. Replace this expectation when that check passes. No playable game frame has been demonstrated. Linux gets a fresh private profile and the native test uses a sector-padded snapshot with no saves volume. Neither test grants audio or network access.
+The startup regression requires KVM and a graphical session with VirGL. It checks that Linux and native Quartz execute the same configuration scripts from the read-only mounted data. It currently expects the engine to stop at the OpenGL version check. Replace this expectation when that check passes. That fallback test is separate from the Linux host GL match. Linux gets a fresh private profile and the native test uses a sector-padded snapshot with no saves volume. Neither test grants audio or network access.
 
 ## Headless engine check
 
@@ -224,3 +334,19 @@ Near a shadow edge they can disagree.
 The full ShadowMapCompare function, combined normal and specular maps,
 general control flow, three or four color outputs and the remaining material
 permutations are still open. Keep the client's 3.2 check intact.
+
+## Check map changes on Linux
+
+Run `recipes/xonotic/run-linux.sh --soak >soak.log 2>&1` with a disposable
+profile. The game starts two bots on Stormkeep, switches to Fuse and quits.
+Check both maps, the engine's music state and config save with
+`grep -E 'SpawnServer:|Currently looping|Saving config' soak.log`.
+Playback status alone cannot confirm audible output.
+
+## Signed previews
+
+Use the preview 7 CLI with the trusted release key. Set `QUARTZ_CLI` to the absolute path of a staged `lib/gem` when testing a new build. With the signing key available to GnuPG, run `recipes/xonotic/release.sh sign Xonotic.gem 2 NEW_DIRECTORY`. Increment the serial for each release. The first public preview uses serial 1.
+
+The script signs a streaming inventory, verifies the staged files against the installed key and emits `Xonotic.gem` with `Xonotic.inventory.gpg`. Publish the two together under the Linux preview URL. Keep that URL stable across upgrades. A mismatched pair fails verification.
+
+Run `recipes/xonotic/release.sh install /absolute/release/directory` or pass an HTTPS mirror. Use `sync` in place of `install` for upgrades. Run `recipes/xonotic/check-release.sh /path/to/original/Xonotic.gem` to exercise the update workflow and verify the original preview with its bundled inventory.

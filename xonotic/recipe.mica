@@ -3,4 +3,5 @@
   (archive "https://gitlab.com/xonotic/darkplaces/-/archive/d93f9c4292039354a2b8d40d11bc386891e55fe5/darkplaces-d93f9c4292039354a2b8d40d11bc386891e55fe5.tar.gz"
            "b7265eba0588a317ff3b799df4cc2c8241d6f420b41f41b7f5345fd99d8dca29")
   (port "darkplaces")
+  (codec jpeg)
   (build make))

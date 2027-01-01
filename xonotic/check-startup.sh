@@ -6,15 +6,25 @@ cd "$(dirname "$0")/../../quartz"
 work=$(mktemp -d "$PWD/target/xonotic.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 if [[ ${QUARTZ_HOST_GL:-0} == 1 ]]; then
-    status=0
-    timeout 40 ../recipes/xonotic/run-linux.sh "$gem" "$work/profile" >"$work/linux.log" 2>&1 || status=$?
+    proof=target/debug/proof
+    "$proof" fs init-large "$work/profile"
+    "$proof" fs --linux mkdir "$work/profile" data
+    printf 'name QuartzCheck\nbgmvolume 0.4\ndefer 1 "cd loop also-t"\ndefer 10 "cd info; echo QEXIT; quit"\n' >"$work/autoexec.cfg"
+    "$proof" fs --linux write "$work/profile" data/autoexec.cfg "$work/autoexec.cfg"
+    timeout 105 ../recipes/xonotic/run-linux.sh "$gem" "$work/profile" >"$work/linux.log" 2>&1 || {
+        tail -40 "$work/linux.log"
+        exit 1
+    }
     cat "$work/linux.log"
-    # A bounded live run normally ends at the outer test timeout.
-    [[ $status == 0 || $status == 124 ]] || exit "$status"
+    grep -q 'Currently looping track' "$work/linux.log"
+    grep -q '^QEXIT' "$work/linux.log"
+    grep -q 'Saving command history' "$work/linux.log"
+    "$proof" fs --linux read "$work/profile" data/config.cfg "$work/config.cfg"
+    grep -q '"_cl_name" "QuartzCheck"' "$work/config.cfg"
     grep -q 'Using GL32 rendering path' "$work/linux.log"
     grep -q 'menu: program loaded' "$work/linux.log"
     grep -q 'Quartz GL frame 60 varied=true' "$work/linux.log"
-    echo 'PASS Linux host GL startup and nonuniform frame 60'
+    echo 'PASS Linux host GL startup, frame 60, music state, clean exit and saved profile'
     exit 0
 fi
 target/debug/proof fs init-large "$work/profile" >"$work/build.log"
